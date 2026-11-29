@@ -17,3 +17,6 @@ __pycache__/
 
 # Local agent config (may contain tokens)
 config.yaml
+
+# Local secrets for just (GITHUB_TOKEN, DESKDASH_TOKEN, ...)
+.env

@@ -24,6 +24,25 @@ Die gesamte Logik liegt im Agent. Für neue Screens oder Knöpfe änderst du nur
 die YAML-Datei. Die App musst du dafür nie neu installieren, und nach dem
 Speichern aktualisiert sich das Handy sofort.
 
+## Schnellstart mit `just`
+
+Alle üblichen Aufgaben gibt es als [just](https://github.com/casey/just)-Recipes. `just` zeigt die komplette Liste.
+
+```bash
+just setup            # venv für den Agent + Config nach ~/.config/deskdash/ kopieren
+just token            # Token erzeugen → in .env als DESKDASH_TOKEN=..., GITHUB_TOKEN=... eintragen
+just agent            # Agent starten (.env wird automatisch geladen)
+just install          # APK bauen, aufs per USB verbundene Handy installieren und starten
+just usb              # Agent-Port über USB tunneln → in der App 127.0.0.1 eintragen
+just fake-url https://github.com/mnboos/android-dashboard   # Screen ohne Browser testen
+just status           # was erkennt der Agent gerade?
+just check-config     # Config prüfen, ohne den Agent zu starten
+just extension        # Browser-Extension als .zip/.xpi packen
+just test             # alle Tests
+```
+
+Ohne Android SDK holt `just apk-download` die von CI gebaute APK (benötigt die GitHub CLI `gh`).
+
 ## Einrichtung
 
 ### 1. Agent auf dem Computer
