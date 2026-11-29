@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -11,6 +12,10 @@ import aiohttp
 from . import ProviderError, provider
 
 API = "https://api.github.com"
+
+
+class _CommitAccessDenied(ProviderError):
+    pass
 
 
 def ago(timestamp: str | None) -> str:
@@ -25,7 +30,7 @@ def ago(timestamp: str | None) -> str:
 
 
 async def _get(session: aiohttp.ClientSession, settings: dict[str, Any], path: str,
-               query: dict[str, Any]) -> Any:
+               query: dict[str, Any], *, empty_status: int | None = None) -> Any:
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     token = settings.get("token")
     if token:
@@ -33,8 +38,13 @@ async def _get(session: aiohttp.ClientSession, settings: dict[str, Any], path: s
     base = str(settings.get("api_url", API)).rstrip("/")
     async with session.get(base + path, params={k: str(v) for k, v in query.items()},
                            headers=headers) as resp:
+        if resp.status == empty_status:
+            return []
         if resp.status >= 400:
             body = await resp.text()
+            if (resp.status == 403 and path.endswith("/commits")
+                    and "Resource not accessible by personal access token" in body):
+                raise _CommitAccessDenied("GitHub token needs Contents: Read access for the listed repositories.")
             raise ProviderError(f"GitHub {resp.status}: {body[:160]}")
         return await resp.json()
 
@@ -68,12 +78,48 @@ def _repo(r: dict[str, Any]) -> dict[str, Any]:
 @provider("github.repos")
 async def repos(params: dict[str, Any], settings: dict[str, Any],
                 session: aiohttp.ClientSession) -> list[dict[str, Any]]:
-    """Your repositories, by default the most recently pushed first."""
-    query: dict[str, Any] = {"sort": params.get("sort", "pushed"), "per_page": params.get("limit", 30)}
+    """Your repositories, newest default-branch commit first by default."""
+    sort = params.get("sort", "committed")
+    limit = int(params.get("limit", 30))
+    path = _owner_path(settings, params, "repos")
+    query: dict[str, Any] = {"sort": sort, "per_page": limit}
     if params.get("affiliation"):
         query["affiliation"] = params["affiliation"]
-    data = await _get(session, settings, _owner_path(settings, params, "repos"), query)
-    return [_repo(r) for r in data]
+    if sort != "committed":
+        return [_repo(r) for r in await _get(session, settings, path, query)]
+
+    query.update(sort="full_name", per_page=100, page=1)
+    ranked = []
+    while True:
+        page = await _get(session, settings, path, query)
+        for start in range(0, len(page), 8):
+            ranked.extend(await asyncio.gather(*(
+                _repo_with_commit_date(session, settings, repo)
+                for repo in page[start:start + 8]
+            )))
+        if len(page) < query["per_page"]:
+            break
+        query["page"] += 1
+
+    ranked.sort(key=lambda entry: entry[0], reverse=True)
+    return [repo for _, repo in ranked[:limit]]
+
+
+async def _repo_with_commit_date(
+    session: aiohttp.ClientSession, settings: dict[str, Any], repo: dict[str, Any],
+) -> tuple[datetime, dict[str, Any]]:
+    item = _repo(repo)
+    undated = datetime.min.replace(tzinfo=timezone.utc)
+    try:
+        commits = await _get(session, settings, f"/repos/{repo['full_name']}/commits",
+                             {"per_page": 1}, empty_status=409)
+    except _CommitAccessDenied:
+        item["committed_ago"] = "Commit date unavailable"
+        return undated, item
+    date = commits[0]["commit"]["committer"]["date"] if commits else None
+    item["committed_ago"] = ago(date)
+    timestamp = datetime.fromisoformat(date.replace("Z", "+00:00")) if date else undated
+    return timestamp, item
 
 
 @provider("github.starred")

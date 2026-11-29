@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import webbrowser
+from pathlib import Path
 from typing import Any
 
 import aiohttp
+
+from .terminal import open_tab, select_tab
 
 log = logging.getLogger(__name__)
 
@@ -43,8 +46,12 @@ async def execute(action: Any, session_factory: Any) -> str | None:
                                        data=req.get("body"), headers=req.get("headers")) as resp:
                 if resp.status >= 400:
                     log.warning("http action failed with %s", resp.status)
+        elif "terminal_tab" in step:
+            await select_tab(str(step["terminal_tab"]))
+        elif "new_terminal" in step:
+            await open_tab(Path(step["new_terminal"]), step.get("terminal_tab_id", ""))
         elif "screen" in step:
             pin = str(step["screen"])
         else:
-            log.warning("unknown action %r (use open, run, http or screen)", step)
+            log.warning("unknown action %r (use open, run, http, terminal_tab, new_terminal or screen)", step)
     return pin

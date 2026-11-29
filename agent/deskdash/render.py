@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import string
+from pathlib import Path
 from typing import Any
 
 from .context import Context
@@ -12,7 +13,7 @@ from .rules import match_when
 
 log = logging.getLogger(__name__)
 
-TILE_FIELDS = ("label", "sublabel", "icon", "color", "badge")
+TILE_FIELDS = ("label", "sublabel", "icon", "color", "badge", "folder")
 
 
 class _Missing(dict):
@@ -82,8 +83,18 @@ async def render_screen(screen: dict[str, Any], captures: dict[str, str], ctx: C
                           "sublabel": str(e)[:120], "color": "#7f1d1d", "span": 1, "enabled": False})
             continue
         template = spec.get("tile") or {"label": "{name}"}
-        for j, item in enumerate(items[: int(spec.get("limit", 6))]):
-            tiles.append(_tile(template, {**variables, **item}, f"{i}.{j}", actions))
+        if source == "terminal.tabs":
+            template = {"folder": "{folder}", **template}
+        limit = spec.get("limit", 6)
+        for j, item in enumerate(items if limit is None else items[:int(limit)]):
+            tile = _tile(template, {**variables, **item}, f"{i}.{j}", actions)
+            if source in ("github.repos", "github.starred") and item.get("full_name"):
+                tile["repository"] = item["full_name"]
+            if source == "terminal.tabs" and Path(tile.get("folder", "")).is_absolute():
+                action_id = f"{tile['id']}.new_terminal"
+                tile["newTerminalAction"] = action_id
+                actions[action_id] = {"new_terminal": tile["folder"], "terminal_tab_id": item["id"]}
+            tiles.append(tile)
         if not items and spec.get("empty"):
             tiles.append(_tile(spec["empty"], variables, f"{i}.empty", actions))
 

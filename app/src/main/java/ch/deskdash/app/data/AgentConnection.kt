@@ -38,6 +38,9 @@ class AgentConnection(private val scope: CoroutineScope) {
     private val _screen = MutableStateFlow<ScreenMessage?>(null)
     val screen: StateFlow<ScreenMessage?> = _screen.asStateFlow()
 
+    private val _repoTerminals = MutableStateFlow<RepoTerminals?>(null)
+    val repoTerminals: StateFlow<RepoTerminals?> = _repoTerminals.asStateFlow()
+
     @Volatile private var socket: WebSocket? = null
     private var job: Job? = null
 
@@ -45,6 +48,7 @@ class AgentConnection(private val scope: CoroutineScope) {
         job?.cancel()
         socket?.cancel()
         _screen.value = null
+        _repoTerminals.value = null
         val url = settings.webSocketUrl()
         if (!settings.isConfigured || url == null) {
             _state.value = ConnectionState.NotConfigured
@@ -73,6 +77,15 @@ class AgentConnection(private val scope: CoroutineScope) {
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    Protocol.parseRepoTerminals(text)?.let { result ->
+                        val previous = _repoTerminals.value
+                        _repoTerminals.value = if (result.action && previous?.request == result.request) {
+                            result.copy(folder = previous.folder, tabs = previous.tabs)
+                        } else {
+                            result
+                        }
+                        return
+                    }
                     Protocol.parse(text)?.let { _screen.value = it }
                 }
 

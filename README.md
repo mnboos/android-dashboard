@@ -84,6 +84,12 @@ Du kannst auch selbst bauen (JDK 17 und Android SDK nötig, oder Android Studio)
 `just build` erzeugt `app/build/outputs/apk/release/app-release.apk`, und
 `just install` installiert die APK zusätzlich per `adb`.
 
+Wenn ADB mehrere Android-Geräte anzeigt, fragt `just` einmal nach
+dem Standardgerät. Die Auswahl gilt für alle ADB-Befehle dieses Checkouts.
+Mit `just device-default` kannst du sie ändern. Der Befehl fragt auch dann nach,
+wenn ADB nur ein Gerät anzeigt. Ist das gespeicherte Gerät
+getrennt, verbinde es wieder oder wähle ein anderes Standardgerät.
+
 Beim ersten Start fragt die App nach der IP des Computers, dem Port und dem Token.
 
 **Bedienung**
@@ -91,9 +97,10 @@ Beim ersten Start fragt die App nach der IP des Computers, dem Port und dem Toke
 | Geste | Wirkung |
 |---|---|
 | Kachel antippen | führt die Aktion auf dem Computer aus |
-| Titel antippen | Daten neu laden |
-| Titel lange drücken / ⚙ | Verbindungseinstellungen |
-| Leiste unten | einen Screen fest anpinnen (📌). *✨ Auto* folgt wieder dem Kontext. |
+| *Refresh* antippen | Daten neu laden |
+| ⚙ antippen | Verbindungseinstellungen |
+| Nach links oder rechts wischen | bei mehreren Kachelseiten die Seite wechseln |
+| Menü *Screens* oben | einen Screen anpinnen oder mit *Auto* wieder dem Kontext folgen |
 
 Tipp für den Dauerbetrieb: Ladekabel dran, in den Entwickleroptionen *Aktiv
 lassen* einschalten und die App per *Bildschirm fixieren* (App-Pinning) im
@@ -109,22 +116,35 @@ screens:                         # von oben nach unten, der erste Treffer gewinn
     title: "{owner}/{repo}"
     when:                        # Regex (Gross-/Kleinschreibung egal) auf app, title, url
       url: 'github\.com/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)'   # Gruppen → {owner}, {repo}
-    columns: 3
+    columns: 1
     tiles:
-      - icon: "🔀"
-        label: Pull requests
-        action: { open: "https://github.com/{owner}/{repo}/pulls" }
+      - source: github.search
+        params: { query: "repo:{owner}/{repo} is:pr is:open", limit: 100 }
+        limit: null
+        tile:
+          label: "PR #{number} {title}"
+          sublabel: "{user} · {updated_ago}"
+          color: "#1f6feb"
+          action: { open: "{html_url}" }
+        empty: { label: No open pull requests }
+      - source: github.search
+        params: { query: "repo:{owner}/{repo} is:issue is:open", limit: 100 }
+        limit: null
+        tile:
+          label: "Issue #{number} {title}"
+          sublabel: "{user} · {updated_ago}"
+          action: { open: "{html_url}" }
+        empty: { label: No open issues }
 
   - id: github
     when: { url: 'github\.com' }
     tiles:
       - source: github.repos     # eine Kachel pro Eintrag
-        params: { sort: pushed }
-        limit: 9
+        limit: 6
         tile:
-          icon: "📦"
           label: "{name}"
-          sublabel: "{pushed_ago}"
+          badge: "{committed_ago}"
+          sublabel: "{visibility}"
           action: { open: "{html_url}" }
 
   - id: code
@@ -155,8 +175,8 @@ screens:                         # von oben nach unten, der erste Treffer gewinn
 
 | Quelle | Inhalt | Felder |
 |---|---|---|
-| `github.repos` | eigene Repos (`sort: pushed\|updated\|full_name`) | `name full_name owner description html_url language stars open_issues visibility pushed_ago updated_ago` |
-| `github.starred` | Repos mit Stern | wie oben |
+| `github.repos` | eigene Repos, neuester Commit auf dem Standardbranch zuerst (`sort: committed\|pushed\|updated\|full_name`) | `name full_name owner description html_url language stars open_issues visibility pushed_ago updated_ago`, bei `sort: committed` zusätzlich `committed_ago` |
+| `github.starred` | Repos mit Stern | dieselben Felder ausser `committed_ago` |
 | `github.search` | Issue-/PR-Suche, z. B. `query: "is:pr is:open review-requested:@me"` | `title number repo repo_name html_url user comments kind updated_ago` |
 | `github.notifications` | ungelesene Benachrichtigungen | `title type reason repo repo_name html_url updated_ago` |
 | `command` | beliebiger Befehl, der eine JSON-Liste ausgibt: `params: { run: "..." }` | die Keys des JSON |

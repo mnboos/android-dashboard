@@ -90,4 +90,4 @@ class Providers:
 
 
 # Register built-in providers.
-from . import command, github  # noqa: E402,F401
+from . import command, github, terminal  # noqa: E402,F401

@@ -18,6 +18,7 @@ from .context import Context, WindowWatcher, compose
 from .providers import Providers, load_plugins
 from .render import error_payload, render_screen
 from .rules import select_screen
+from .terminal import list_tabs, open_tab, repository_folder, select_tab, tab_in_folder
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class Dashboard:
         self.payload: dict[str, Any] | None = None
         self.rev = 0
         self._actions: OrderedDict[int, dict[str, Any]] = OrderedDict()
+        self._repositories: dict[int, dict[str, Any]] = {}
         self._render_lock = asyncio.Lock()
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -59,13 +61,18 @@ class Dashboard:
                                   for s in self.config.screens if not s.get("hidden")]
             comparable = {k: v for k, v in payload.items() if k != "rev"}
             if not force and self.payload is not None and \
-                    comparable == {k: v for k, v in self.payload.items() if k != "rev"}:
+                    comparable == {k: v for k, v in self.payload.items() if k != "rev"} and \
+                    actions == self._actions[self.rev]:
                 return
             self.rev += 1
             payload["rev"] = self.rev
             self._actions[self.rev] = actions
+            self._repositories[self.rev] = {
+                tile["id"]: tile for tile in payload["tiles"] if tile.get("repository")
+            }
             while len(self._actions) > 8:
-                self._actions.popitem(last=False)
+                old_rev, _ = self._actions.popitem(last=False)
+                del self._repositories[old_rev]
             self.payload = payload
         log.info("screen '%s' (rev %d) for %s", payload["id"], self.rev, self.ctx)
         await self.broadcast(payload)
@@ -112,7 +119,13 @@ class Dashboard:
     async def _watch_windows(self) -> None:
         while True:
             window = await asyncio.to_thread(self.watcher.poll)
-            await self.set_context(compose(window, self.browser_url, self.browser_title, self.config.browsers))
+            ctx = compose(window, self.browser_url, self.browser_title, self.config.browsers)
+            if ctx != self.ctx:
+                await self.set_context(ctx)
+            elif not self.config_error:
+                screen, _ = select_screen(self.config.screens, ctx, self.pinned)
+                if any(tile.get("source") == "terminal.tabs" for tile in screen["tiles"]):
+                    await self.refresh()
             await asyncio.sleep(self.config.poll_interval)
 
     async def _watch_config(self) -> None:
@@ -152,21 +165,25 @@ class Dashboard:
         await ws.prepare(request)
         self.clients.add(ws)
         log.info("phone connected from %s", request.remote)
+        terminal_actions: dict[str, Any] = {}
         try:
             if self.payload:
                 await ws.send_str(json.dumps(self.payload))
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
-                    await self._on_message(msg.data)
+                    await self._on_message(msg.data, ws, terminal_actions)
         finally:
             self.clients.discard(ws)
             log.info("phone disconnected")
         return ws
 
-    async def _on_message(self, data: str) -> None:
+    async def _on_message(self, data: str, ws: web.WebSocketResponse | None = None,
+                          terminal_actions: dict[str, Any] | None = None) -> None:
         try:
             msg = json.loads(data)
         except json.JSONDecodeError:
+            return
+        if not isinstance(msg, dict):
             return
         kind = msg.get("type")
         if kind == "press":
@@ -186,6 +203,54 @@ class Dashboard:
         elif kind == "refresh":
             self.providers.invalidate()
             await self.refresh(force=True)
+        elif kind in ("repo_terminals", "repo_terminal_action") and ws is not None and terminal_actions is not None:
+            await self._repo_terminals(msg, ws, terminal_actions)
+
+    async def _repo_terminals(self, msg: dict[str, Any], ws: web.WebSocketResponse,
+                              actions: dict[str, Any]) -> None:
+        request = msg.get("request")
+        if not isinstance(request, str):
+            return
+        response: dict[str, Any] = {"type": "repo_terminals", "request": request}
+        try:
+            if msg["type"] == "repo_terminals":
+                actions.clear()
+                rev = msg.get("rev")
+                tile = self._repositories.get(rev, {}).get(str(msg.get("tile"))) if isinstance(rev, int) else None
+                if tile is None:
+                    raise ValueError("The repository button has changed. Open it again.")
+                root = self.config.providers.get("github", {}).get("repo_root", "")
+                folder = await asyncio.to_thread(
+                    repository_folder, tile["repository"], root, tile.get("folder", ""))
+                if folder is None:
+                    raise ValueError("Local checkout not found. Check the GitHub repo_root setting on the desktop.")
+                response["folder"] = str(folder)
+                actions.update(request=request, folder=folder, tabs=set())
+                tabs = [tab for tab in await list_tabs() if tab_in_folder(tab, folder)]
+                actions["tabs"] = {tab["id"] for tab in tabs}
+                response["tabs"] = [
+                    {"id": tab["id"], "label": tab["name"], "sublabel": tab.get("detail", ""),
+                     "folder": tab.get("folder", ""), "enabled": True}
+                    for tab in tabs
+                ]
+            else:
+                response["action"] = True
+                if actions.get("request") != request:
+                    raise ValueError("Open the repository button again.")
+                target = msg.get("tab")
+                if not actions.get("done"):
+                    if target is None:
+                        await open_tab(actions["folder"])
+                    elif isinstance(target, str) and target in actions["tabs"]:
+                        await select_tab(target)
+                    else:
+                        raise ValueError("That terminal tab is no longer available.")
+                    actions["done"] = True
+                response["done"] = True
+        except (OSError, RuntimeError, ValueError, TimeoutError) as error:
+            log.warning("repository terminal request failed: %s", error)
+            response["error"] = str(error) or "The terminal did not respond."
+        await ws.send_json(response)
 
     async def pin(self, screen_id: str | None) -> None:
         self.pinned = screen_id if screen_id and self.config.screen(screen_id) else None

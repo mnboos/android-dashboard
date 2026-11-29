@@ -11,6 +11,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.DeskDashboard">
         <activity
+            android:name=".ConnectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="android.permission.DUMP" />
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"

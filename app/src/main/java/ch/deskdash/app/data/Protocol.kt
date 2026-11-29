@@ -20,6 +20,24 @@ object Protocol {
             .getOrNull()
             ?.takeIf { it.type == "screen" }
 
+    fun parseRepoTerminals(text: String): RepoTerminals? =
+        runCatching { json.decodeFromString(RepoTerminals.serializer(), text) }
+            .getOrNull()
+            ?.takeIf { it.type == "repo_terminals" }
+
+    fun repoTerminals(tile: Tile, rev: Int, request: String): String = buildJsonObject {
+        put("type", "repo_terminals")
+        put("tile", tile.id)
+        put("rev", rev)
+        put("request", request)
+    }.toString()
+
+    fun repoTerminalAction(request: String, tab: Tile?): String = buildJsonObject {
+        put("type", "repo_terminal_action")
+        put("request", request)
+        if (tab != null) put("tab", tab.id)
+    }.toString()
+
     fun press(tile: Tile, rev: Int): String = buildJsonObject {
         put("type", "press")
         put("tile", tile.id)
@@ -58,6 +76,20 @@ data class Tile(
     val badge: String = "",
     val span: Int = 1,
     val enabled: Boolean = false,
+    val folder: String = "",
+    val repository: String = "",
+    val newTerminalAction: String = "",
+)
+
+@Serializable
+data class RepoTerminals(
+    val type: String,
+    val request: String,
+    val folder: String = "",
+    val tabs: List<Tile> = emptyList(),
+    val error: String = "",
+    val done: Boolean = false,
+    val action: Boolean = false,
 )
 
 @Serializable

@@ -33,7 +33,8 @@ defaults:
 
 providers:
   github:
-    token: ${GITHUB_TOKEN}  # fine-grained or classic token, read access is enough
+    # repo_root: C:/src  # parent folder for local Git checkouts
+    token: ${GITHUB_TOKEN}  # fine-grained tokens need Contents read access
     user: your-github-name  # used for public data when no token is set
     ttl: 120                # cache API responses for 2 minutes
 
@@ -50,41 +51,41 @@ screens:
     when:
       # skip GitHub's own pages like /notifications or /pulls/...
       url: 'github\.com/(?!(?:notifications|pulls|issues|settings|orgs|marketplace|explore|search|topics|sponsors|codespaces|new)\b)(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)'
-    columns: 3
+    columns: 1
     tiles:
-      - { icon: "🔀", label: Pull requests, action: { open: "https://github.com/{owner}/{repo}/pulls" } }
-      - { icon: "🐞", label: Issues,        action: { open: "https://github.com/{owner}/{repo}/issues" } }
-      - { icon: "⚙️", label: Actions,       action: { open: "https://github.com/{owner}/{repo}/actions" } }
-      - { icon: "🏷️", label: Releases,      action: { open: "https://github.com/{owner}/{repo}/releases" } }
-      - { icon: "🛠️", label: Settings,      action: { open: "https://github.com/{owner}/{repo}/settings" } }
-      - { icon: "🏠", label: Overview,      action: { open: "https://github.com/{owner}/{repo}" } }
       - source: github.search
-        params: { query: "repo:{owner}/{repo} is:pr is:open" }
-        limit: 3
+        params: { query: "repo:{owner}/{repo} is:pr is:open", limit: 100 }
+        limit: null
         tile:
-          icon: "🔀"
-          label: "#{number} {title}"
+          label: "PR #{number} {title}"
           sublabel: "{user} · {updated_ago}"
           color: "#1f6feb"
-          span: 3
           action: { open: "{html_url}" }
+        empty: { label: No open pull requests }
+      - source: github.search
+        params: { query: "repo:{owner}/{repo} is:issue is:open", limit: 100 }
+        limit: null
+        tile:
+          label: "Issue #{number} {title}"
+          sublabel: "{user} · {updated_ago}"
+          action: { open: "{html_url}" }
+        empty: { label: No open issues }
 
   # --- Anywhere else on GitHub ---------------------------------------------
   - id: github
     title: GitHub
-    subtitle: Recently pushed repositories
+    subtitle: Latest commits on default branches
     icon: "🐙"
     when:
       url: 'github\.com'
     columns: 3
     tiles:
       - source: github.repos
-        params: { sort: pushed }
-        limit: 9
+        limit: 6
         tile:
-          icon: "📦"
           label: "{name}"
-          sublabel: "{visibility} {pushed_ago}"
+          badge: "{committed_ago}"
+          sublabel: "{visibility}"
           action: { open: "{html_url}" }
       - { icon: "🔔", label: Notifications, color: "#9a6700", action: { open: "https://github.com/notifications" } }
       - { icon: "👀", label: Reviews,       color: "#8250df", action: { open: "https://github.com/pulls/review-requested" } }
@@ -110,8 +111,18 @@ screens:
           color: "#8250df"
           action: { open: "{html_url}" }
         empty: { icon: "✅", label: No reviews pending }
-      - { icon: "📚", label: Kotlin docs, action: { open: "https://kotlinlang.org/docs/home.html" } }
-      - { icon: "🤖", label: Android docs, action: { open: "https://developer.android.com/reference" } }
+      - icon: "📚"
+        label: Python docs
+        when: { app: '^(?:jetbrains-)?pycharm(?:64|-ce)?$' }
+        action: { open: "https://docs.python.org/3/" }
+      - icon: "📚"
+        label: Kotlin docs
+        when: { title: '\.kts?\b', app: '^(?!(?:jetbrains-)?pycharm)' }
+        action: { open: "https://kotlinlang.org/docs/home.html" }
+      - icon: "🤖"
+        label: Android docs
+        when: { app: '^(?:android[ -])?studio(?:64)?$' }
+        action: { open: "https://developer.android.com/reference" }
 
   # --- Terminal ------------------------------------------------------------
   - id: terminal
@@ -119,12 +130,16 @@ screens:
     icon: "⌨️"
     when:
       app: '(terminal|konsole|alacritty|kitty|wezterm|iterm|foot|windowsterminal|ghostty)'
-    columns: 3
+    columns: 1
     tiles:
-      # commands are examples for Linux - adapt them to your OS
-      - { icon: "🔒", label: Lock screen, color: "#334155", action: { run: "loginctl lock-session" } }
-      - { icon: "🐳", label: Docker ps,  action: { run: "x-terminal-emulator -e 'docker ps; read'" } }
-      - { icon: "📈", label: htop,       action: { run: "x-terminal-emulator -e htop" } }
+      - source: terminal.tabs
+        params: { ttl: 2 }
+        limit: null
+        tile:
+          label: "{name}"
+          sublabel: "{detail}"
+          action: { terminal_tab: "{id}" }
+        empty: { label: No terminal tabs available }
 
   # --- Fallback (no `when` = always matches, keep it last) -------------------
   - id: home

@@ -23,15 +23,21 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<ConnectionState> = connection.state
     val screen: StateFlow<ScreenMessage?> = connection.screen
+    val repoTerminals = connection.repoTerminals
 
     init {
         connection.connect(_settings.value)
     }
 
-    fun press(tile: Tile) {
-        val rev = screen.value?.rev ?: return
+    fun press(tile: Tile, rev: Int) {
         if (tile.enabled) connection.send(Protocol.press(tile, rev))
     }
+
+    fun requestRepoTerminals(tile: Tile, rev: Int, request: String) =
+        connection.send(Protocol.repoTerminals(tile, rev, request))
+
+    fun repoTerminalAction(request: String, tab: Tile?) =
+        connection.send(Protocol.repoTerminalAction(request, tab))
 
     fun pin(screenId: String?) {
         connection.send(Protocol.pin(screenId))
@@ -45,6 +51,13 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
         store.save(settings)
         _settings.value = settings
         connection.connect(settings)
+    }
+
+    fun reloadSettings() {
+        val saved = store.load()
+        if (saved == _settings.value) return
+        _settings.value = saved
+        connection.connect(saved)
     }
 
     override fun onCleared() {
