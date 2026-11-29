@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Desk Dashboard",
+  "version": "0.1.0",
+  "description": "Reports the URL of the active tab to the local Desk Dashboard agent.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "options_ui": { "page": "options.html" },
+  "browser_specific_settings": {
+    "gecko": { "id": "desk-dashboard@local", "strict_min_version": "121.0" }
+  }
+}

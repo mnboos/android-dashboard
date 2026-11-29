@@ -1,0 +1,147 @@
+# Desk Dashboard configuration
+# ---------------------------------------------------------------------------
+# Copy to ~/.config/deskdash/config.yaml. The agent reloads this file
+# automatically whenever you save it - the phone updates within a second.
+#
+# How it works:
+#   * The agent knows the active app (process name), its window title and -
+#     via the browser extension - the URL of the active browser tab.
+#   * `screens` are checked top to bottom; the first one whose `when` matches
+#     is shown. A screen without `when` always matches (put it last).
+#   * Named regex groups (?P<name>...) in `when` become {name} placeholders.
+#     {app}, {title} and {url} are always available.
+#   * Tiles either are static or come from a `source` that produces one tile
+#     per item (fields of the item become placeholders).
+#
+# Actions:   open: <url>          opens the URL in your default browser
+#            run: <shell command> runs a command on the computer
+#            http: {url, method, json}  calls a webhook (e.g. Home Assistant)
+#            screen: <id>         pins that screen on the phone
+#            a list of actions runs them in order
+# ---------------------------------------------------------------------------
+
+server:
+  port: 8765
+  # Shared secret the phone must send. Strongly recommended because tiles can
+  # run commands on this computer. Enter the same value in the app settings.
+  token: ${DESKDASH_TOKEN:-}
+  poll_interval: 0.5      # seconds between active window checks
+  refresh_interval: 60    # seconds between re-fetching dynamic sources
+
+defaults:
+  columns: 3
+
+providers:
+  github:
+    token: ${GITHUB_TOKEN}  # fine-grained or classic token, read access is enough
+    user: your-github-name  # used for public data when no token is set
+    ttl: 120                # cache API responses for 2 minutes
+
+# Your own data sources in Python, see agent/examples/plugin_example.py
+# plugins:
+#   - plugins/my_provider.py
+
+screens:
+  # --- Inside a specific GitHub repository ---------------------------------
+  - id: github-repo
+    title: "{owner}/{repo}"
+    subtitle: GitHub repository
+    icon: "📦"
+    when:
+      # skip GitHub's own pages like /notifications or /pulls/...
+      url: 'github\.com/(?!(?:notifications|pulls|issues|settings|orgs|marketplace|explore|search|topics|sponsors|codespaces|new)\b)(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)'
+    columns: 3
+    tiles:
+      - { icon: "🔀", label: Pull requests, action: { open: "https://github.com/{owner}/{repo}/pulls" } }
+      - { icon: "🐞", label: Issues,        action: { open: "https://github.com/{owner}/{repo}/issues" } }
+      - { icon: "⚙️", label: Actions,       action: { open: "https://github.com/{owner}/{repo}/actions" } }
+      - { icon: "🏷️", label: Releases,      action: { open: "https://github.com/{owner}/{repo}/releases" } }
+      - { icon: "🛠️", label: Settings,      action: { open: "https://github.com/{owner}/{repo}/settings" } }
+      - { icon: "🏠", label: Overview,      action: { open: "https://github.com/{owner}/{repo}" } }
+      - source: github.search
+        params: { query: "repo:{owner}/{repo} is:pr is:open" }
+        limit: 3
+        tile:
+          icon: "🔀"
+          label: "#{number} {title}"
+          sublabel: "{user} · {updated_ago}"
+          color: "#1f6feb"
+          span: 3
+          action: { open: "{html_url}" }
+
+  # --- Anywhere else on GitHub ---------------------------------------------
+  - id: github
+    title: GitHub
+    subtitle: Recently pushed repositories
+    icon: "🐙"
+    when:
+      url: 'github\.com'
+    columns: 3
+    tiles:
+      - source: github.repos
+        params: { sort: pushed }
+        limit: 9
+        tile:
+          icon: "📦"
+          label: "{name}"
+          sublabel: "{visibility} {pushed_ago}"
+          action: { open: "{html_url}" }
+      - { icon: "🔔", label: Notifications, color: "#9a6700", action: { open: "https://github.com/notifications" } }
+      - { icon: "👀", label: Reviews,       color: "#8250df", action: { open: "https://github.com/pulls/review-requested" } }
+      - { icon: "➕", label: New repo,      color: "#238636", action: { open: "https://github.com/new" } }
+
+  # --- Editor / IDE --------------------------------------------------------
+  - id: code
+    title: "Coding"
+    subtitle: "{title}"
+    icon: "💻"
+    when:
+      - app: '^(code|code-oss|codium|cursor)$'
+      - app: '(idea|pycharm|webstorm|studio|clion|goland|rider)'
+    columns: 2
+    tiles:
+      - source: github.search
+        params: { query: "is:open is:pr review-requested:@me" }
+        limit: 4
+        tile:
+          icon: "👀"
+          label: "{repo_name} #{number}"
+          sublabel: "{title}"
+          color: "#8250df"
+          action: { open: "{html_url}" }
+        empty: { icon: "✅", label: No reviews pending }
+      - { icon: "📚", label: Kotlin docs, action: { open: "https://kotlinlang.org/docs/home.html" } }
+      - { icon: "🤖", label: Android docs, action: { open: "https://developer.android.com/reference" } }
+
+  # --- Terminal ------------------------------------------------------------
+  - id: terminal
+    title: Terminal
+    icon: "⌨️"
+    when:
+      app: '(terminal|konsole|alacritty|kitty|wezterm|iterm|foot|windowsterminal|ghostty)'
+    columns: 3
+    tiles:
+      # commands are examples for Linux - adapt them to your OS
+      - { icon: "🔒", label: Lock screen, color: "#334155", action: { run: "loginctl lock-session" } }
+      - { icon: "🐳", label: Docker ps,  action: { run: "x-terminal-emulator -e 'docker ps; read'" } }
+      - { icon: "📈", label: htop,       action: { run: "x-terminal-emulator -e htop" } }
+
+  # --- Fallback (no `when` = always matches, keep it last) -------------------
+  - id: home
+    title: Desk
+    subtitle: "{app}"
+    icon: "🏠"
+    columns: 3
+    tiles:
+      - { icon: "🐙", label: GitHub,   action: { open: "https://github.com" } }
+      - { icon: "📅", label: Calendar, action: { open: "https://calendar.google.com" } }
+      - { icon: "✉️", label: Mail,     action: { open: "https://mail.google.com" } }
+      - source: github.notifications
+        limit: 3
+        tile:
+          icon: "🔔"
+          label: "{title}"
+          sublabel: "{repo_name} · {reason} · {updated_ago}"
+          color: "#9a6700"
+          span: 3
+          action: { open: "{html_url}" }
