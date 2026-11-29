@@ -24,44 +24,42 @@ Die gesamte Logik liegt im Agent. Für neue Screens oder Knöpfe änderst du nur
 die YAML-Datei. Die App musst du dafür nie neu installieren, und nach dem
 Speichern aktualisiert sich das Handy sofort.
 
-## Schnellstart mit `just`
+## Einrichtung
 
-Alle üblichen Aufgaben gibt es als [just](https://github.com/casey/just)-Recipes. `just` zeigt die komplette Liste.
+Benötigt werden [uv](https://docs.astral.sh/uv/) und [just](https://github.com/casey/just).
+uv installiert bei Bedarf auch das passende Python. Mit `just` siehst du alle Recipes.
 
 ```bash
-just setup            # venv für den Agent + Config nach ~/.config/deskdash/ kopieren
-just token            # Token erzeugen → in .env als DESKDASH_TOKEN=..., GITHUB_TOKEN=... eintragen
-just agent            # Agent starten (.env wird automatisch geladen)
+just setup            # Tools prüfen, Agent installieren (uv), .env mit Token anlegen, Config kopieren
+```
+
+`just setup` legt Folgendes an:
+
+- `agent/.venv`: die Abhängigkeiten des Agents, festgehalten in `agent/uv.lock`
+- `.env`: mit einem zufälligen `DESKDASH_TOKEN`. Dort trägst du auch `GITHUB_TOKEN=…` ein. `just` lädt die Datei automatisch.
+- `~/.config/deskdash/config.yaml`: eine Kopie der Beispiel-Config (eine bestehende wird nicht überschrieben)
+
+Im Alltag:
+
+```bash
+just agent            # Agent starten, die Config wird beim Speichern neu geladen
 just install          # APK bauen, aufs per USB verbundene Handy installieren und starten
+just apk-download     # ohne Android SDK: die von CI gebaute APK holen (benötigt gh)
 just usb              # Agent-Port über USB tunneln → in der App 127.0.0.1 eintragen
+just phone-setup      # Handy bleibt am Ladekabel dauerhaft wach
 just fake-url https://github.com/mnboos/android-dashboard   # Screen ohne Browser testen
 just status           # was erkennt der Agent gerade?
 just check-config     # Config prüfen, ohne den Agent zu starten
 just extension        # Browser-Extension als .zip/.xpi packen
 just test             # alle Tests
-```
-
-Ohne Android SDK holt `just apk-download` die von CI gebaute APK (benötigt die GitHub CLI `gh`).
-
-## Einrichtung
-
-### 1. Agent auf dem Computer
-
-```bash
-cd agent
-pip install .                       # Python ≥ 3.10
-mkdir -p ~/.config/deskdash
-cp config.example.yaml ~/.config/deskdash/config.yaml
-export GITHUB_TOKEN=ghp_...         # für private Repos, PRs, Notifications
-export DESKDASH_TOKEN=$(openssl rand -hex 16)   # gemeinsames Geheimnis mit dem Handy
-deskdash                            # oder: deskdash -c pfad/zur/config.yaml
+just agent-install-tool   # optional: `deskdash` als globales Kommando (uv tool)
 ```
 
 Beim Start zeigt der Agent die Adresse an, die du im Handy eintragen musst
-(z. B. `192.168.1.20:8765`). Unter `http://localhost:8765/status?token=…`
-siehst du, welchen Kontext der Agent gerade erkennt.
+(z. B. `192.168.1.20:8765`). Mit `just status` siehst du, welchen Kontext der
+Agent gerade erkennt.
 
-Wie das aktive Fenster erkannt wird:
+### 1. Aktives Fenster erkennen
 
 | System | Benötigt |
 |---|---|
@@ -83,11 +81,8 @@ Jeder Push baut die APK automatisch. Du findest sie unter **Actions → Build �
 unbekannten Quellen muss erlaubt sein). Die App läuft ab Android 5.0.
 
 Du kannst auch selbst bauen (JDK 17 und Android SDK nötig, oder Android Studio):
-
-```bash
-./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
-adb install app/build/outputs/apk/release/app-release.apk
-```
+`just build` erzeugt `app/build/outputs/apk/release/app-release.apk`, und
+`just install` installiert die APK zusätzlich per `adb`.
 
 Beim ersten Start fragt die App nach der IP des Computers, dem Port und dem Token.
 
@@ -192,8 +187,9 @@ Agent nur von `localhost` an.
 ## Entwicklung
 
 ```bash
-cd agent && pip install -e '.[test]' && pytest       # Agent-Tests
-./gradlew testDebugUnitTest                            # App-Tests
+just agent-test       # Agent-Tests (pytest via uv)
+just app-test         # App-Tests
+just ci               # alles wie in CI, inkl. Release-APK
 ```
 
 Das Protokoll zwischen Agent und App ist bewusst einfach gehalten:

@@ -4,10 +4,9 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 # Put GITHUB_TOKEN / DESKDASH_TOKEN etc. into a .env file next to this justfile
 set dotenv-load
 
-system_python := if os_family() == "windows" { "python" } else { "python3" }
-venv := "agent/.venv"
-bin := if os_family() == "windows" { venv / "Scripts" } else { venv / "bin" }
-python := bin / "python"
+# Everything Python runs through uv in agent/.venv (created on demand from agent/uv.lock)
+run := "uv run --project agent"
+py := "uv run --no-project python"
 gradlew := if os_family() == "windows" { ".\\gradlew.bat" } else { "./gradlew" }
 config := env("DESKDASH_CONFIG", home_directory() / ".config" / "deskdash" / "config.yaml")
 port := env("DESKDASH_PORT", "8765")
@@ -21,18 +20,35 @@ default:
 
 # ---------------------------------------------------------------- setup
 
-# Set up everything for local development
-setup: agent-install config-init
+# Set up everything: check tools, install the agent, create .env and the config
+setup: check-tools agent-sync env-init config-init
+    @echo ""
+    @echo "Setup done. Next steps:"
+    @echo "  1. put your GitHub token into .env (GITHUB_TOKEN=...)"
+    @echo "  2. adapt {{ config }}"
+    @echo "  3. just agent              # start the agent"
+    @echo "  4. just install            # or: just apk-download, then sideload the APK"
+    @echo "  5. enter this computer's IP, port {{ port }} and DESKDASH_TOKEN from .env in the app"
 
-# Create the agent's virtualenv and install it (editable, with test deps)
-agent-install:
-    {{ system_python }} -m venv {{ venv }}
-    {{ python }} -m pip install -q --upgrade pip
-    {{ python }} -m pip install -q -e "agent[test]"
+# Check that the required tools are installed
+check-tools:
+    @{{ py }} -c "import shutil; tools = {'uv': 'required - https://docs.astral.sh/uv/', 'adb': 'optional - install the APK from this computer', 'gh': 'optional - just apk-download', 'java': 'optional - build the APK yourself (JDK 17 + Android SDK)'}; [print(('ok      ' if shutil.which(t) else 'missing ') + t.ljust(5) + ('' if shutil.which(t) else '  ' + hint)) for t, hint in tools.items()]"
+
+# Install/update the agent and its dev dependencies into agent/.venv
+agent-sync:
+    uv sync --project agent
+
+# Install the agent as a global `deskdash` command (uv tool)
+agent-install-tool:
+    uv tool install --force ./agent
+
+# Create .env with a random DESKDASH_TOKEN (never overwrites)
+env-init:
+    @{{ py }} -c "import pathlib, secrets; p = pathlib.Path('.env'); print('.env already exists') if p.exists() else (p.write_text(f'# loaded by just\nDESKDASH_TOKEN={secrets.token_hex(16)}\nGITHUB_TOKEN=\n'), print('created .env with a new DESKDASH_TOKEN'))"
 
 # Copy the example config to ~/.config/deskdash/config.yaml (never overwrites)
 config-init:
-    {{ python }} -c "import pathlib, shutil, sys; d = pathlib.Path(sys.argv[1]); d.parent.mkdir(parents=True, exist_ok=True); print(f'{d} already exists') if d.exists() else (shutil.copy('agent/config.example.yaml', d), print(f'created {d}'))" "{{ config }}"
+    @{{ py }} -c "import pathlib, shutil, sys; d = pathlib.Path(sys.argv[1]); d.parent.mkdir(parents=True, exist_ok=True); print(f'{d} already exists') if d.exists() else (shutil.copy('agent/config.example.yaml', d), print(f'created {d}'))" "{{ config }}"
 
 # Open the agent config in $EDITOR
 config-edit:
@@ -40,36 +56,36 @@ config-edit:
 
 # Generate a random token for server.token / the app settings
 token:
-    @{{ python }} -c "import secrets; print(secrets.token_hex(16))"
+    @{{ py }} -c "import secrets; print(secrets.token_hex(16))"
 
 # ---------------------------------------------------------------- agent
 
 # Start the agent (hot-reloads the config on save)
 agent *args:
-    {{ python }} -m deskdash --config "{{ config }}" {{ args }}
+    {{ run }} deskdash --config "{{ config }}" {{ args }}
 
 # Start the agent with debug logging
 agent-debug: (agent "--verbose")
 
 # Start the agent with the example config from the repo
 agent-example:
-    {{ python }} -m deskdash --config agent/config.example.yaml --verbose
+    {{ run }} deskdash --config agent/config.example.yaml --verbose
 
 # Show what the running agent currently detects
 status:
-    {{ python }} -c "import json, os, sys, urllib.request; t = os.environ.get('DESKDASH_TOKEN', ''); print(json.dumps(json.load(urllib.request.urlopen(f'http://127.0.0.1:{sys.argv[1]}/status?token={t}')), indent=2, ensure_ascii=False))" {{ port }}
+    {{ py }} -c "import json, os, sys, urllib.request; t = os.environ.get('DESKDASH_TOKEN', ''); print(json.dumps(json.load(urllib.request.urlopen(f'http://127.0.0.1:{sys.argv[1]}/status?token={t}')), indent=2, ensure_ascii=False))" {{ port }}
 
 # Pretend the browser shows <url> (handy for testing screens without the extension)
 fake-url url:
-    {{ python }} -c "import json, sys, urllib.request; r = urllib.request.Request(f'http://127.0.0.1:{sys.argv[1]}/context', json.dumps({'url': sys.argv[2], 'title': 'fake'}).encode(), {'Content-Type': 'application/json'}); print(urllib.request.urlopen(r).read().decode())" {{ port }} "{{ url }}"
+    {{ py }} -c "import json, sys, urllib.request; r = urllib.request.Request(f'http://127.0.0.1:{sys.argv[1]}/context', json.dumps({'url': sys.argv[2], 'title': 'fake'}).encode(), {'Content-Type': 'application/json'}); print(urllib.request.urlopen(r).read().decode())" {{ port }} "{{ url }}"
 
 # Validate a config file without starting the agent
 check-config file=config:
-    {{ python }} -c "import sys; from deskdash.config import load_config; c = load_config(sys.argv[1]); print(f'OK: {len(c.screens)} screens:', ', '.join(s['id'] for s in c.screens))" "{{ file }}"
+    {{ run }} python -c "import sys; from deskdash.config import load_config; c = load_config(sys.argv[1]); print(f'OK: {len(c.screens)} screens:', ', '.join(s['id'] for s in c.screens))" "{{ file }}"
 
 # Run the agent tests
 agent-test *args:
-    {{ python }} -m pytest agent -q {{ args }}
+    {{ run }} pytest agent -q {{ args }}
 
 # ---------------------------------------------------------------- android app
 
@@ -126,7 +142,7 @@ uninstall:
 
 # Package the browser extension as zip (Chrome/Edge) and xpi (Firefox)
 extension:
-    {{ python }} -c "import shutil; z = shutil.make_archive('build/desk-dashboard-extension', 'zip', 'browser-extension'); shutil.copy(z, 'build/desk-dashboard-extension.xpi'); print('build/desk-dashboard-extension.zip + .xpi')"
+    {{ py }} -c "import shutil; z = shutil.make_archive('build/desk-dashboard-extension', 'zip', 'browser-extension'); shutil.copy(z, 'build/desk-dashboard-extension.xpi'); print('build/desk-dashboard-extension.zip + .xpi')"
 
 # ---------------------------------------------------------------- all
 
@@ -139,8 +155,8 @@ ci: agent-test
 
 # Remove build outputs
 clean:
-    {{ system_python }} -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('build', 'app/build', 'agent/.pytest_cache')]"
+    {{ py }} -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('build', 'app/build', 'agent/.pytest_cache')]"
 
 # Remove build outputs, Gradle cache and the agent virtualenv
 clean-all: clean
-    {{ system_python }} -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.gradle', '{{ venv }}')]"
+    {{ py }} -c "import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.gradle', 'agent/.venv')]"

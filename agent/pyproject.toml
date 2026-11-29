@@ -9,8 +9,8 @@ description = "Desktop agent for the context-aware Android desk dashboard"
 requires-python = ">=3.10"
 dependencies = ["aiohttp>=3.9", "PyYAML>=6.0"]
 
-[project.optional-dependencies]
-test = ["pytest>=8", "pytest-asyncio>=0.23"]
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]
 deskdash = "deskdash.__main__:main"
